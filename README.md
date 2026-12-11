@@ -39,8 +39,8 @@ Use the portal-specific one-click demo button, or sign in directly:
 
 | Portal | Email | Password |
 | --- | --- | --- |
-| Client | `maya@docmax.demo` | `DocMax2026!` |
-| Manager | `manager@docmax.demo` | `DocMax2026!` |
+| Client | `client@vit.in` | `DocMax2026!` |
+| Manager | `manager@vit.in` | `manager` |
 
 Seeded data covers all five categories, all three review states, a two-version agreement, AI insight examples, and audit history. The seeded `.txt` documents are examples for the local workspace.
 
