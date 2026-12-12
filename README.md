@@ -44,6 +44,8 @@ Use the portal-specific one-click demo button, or sign in directly:
 
 Seeded data covers all five categories, all three review states, a two-version agreement, AI insight examples, and audit history. The seeded `.txt` documents are examples for the local workspace.
 
+For a quick local preview without SQL Server, leave `DATABASE_URL` unset and run `npm run dev`. In non-production mode the API uses a small in-memory demo workspace with the same two demo logins and sample documents. Changes in this mode reset when the API restarts. To use persistent accounts and data, configure SQL Server and follow the database setup above. Never deploy without a database URL and a private `JWT_SECRET`.
+
 ## Configuration
 
 `.env.example` contains the template:

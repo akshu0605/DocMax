@@ -13,12 +13,14 @@ import { db } from './db.js'
 import { allow, makeToken, requireAuth } from './auth.js'
 import { audit } from './audit.js'
 import { analyze, extractText } from './ai.js'
+import { createDemoRouter } from './demo.js'
 
 const app = express()
 app.disable('x-powered-by')
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }))
 app.use(cors({ origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173' }))
 app.use(express.json({ limit: '1mb' }))
+app.set('json replacer', (_key:string,value:unknown) => typeof value==='bigint'?Number(value):value)
 app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false }))
 const uploads = path.resolve('uploads')
 fs.mkdirSync(uploads, { recursive: true })
@@ -27,6 +29,7 @@ const upload = multer({ storage, limits: { fileSize: 20 * 1024 * 1024, files: 1 
 const wrap = (fn: (req: express.Request, res: express.Response) => Promise<unknown>) => (req: express.Request, res: express.Response, next: express.NextFunction) => { fn(req,res).catch(next) }
 const userSafe = { id: true, fullName: true, email: true, role: true, organizationId: true }
 const docInclude = { uploadedBy: { select: { fullName: true } }, versions: { orderBy: { versionNumber: 'desc' as const }, include: { uploadedBy: { select: { fullName: true } } } }, auditLogs: { orderBy: { timestamp: 'desc' as const }, include: { user: { select: { fullName: true, role: true } } } } }
+const demoMode=process.env.NODE_ENV!=='production'&&!process.env.DATABASE_URL
 async function analyzeLatest(documentId:string, organizationId:string, user:Express.Request['user']) {
   const latest=await db.document.findFirst({where:{id:documentId,organizationId},include:{versions:{orderBy:{versionNumber:'desc'},take:1}}})
   const version=latest?.versions[0]
@@ -36,7 +39,8 @@ async function analyzeLatest(documentId:string, organizationId:string, user:Expr
   if(user)await audit(user,documentId,'AI Analysis Completed')
 }
 
-app.get('/api/health', (_req,res) => res.json({ ok: true, service: 'DocMax API' }))
+app.get('/api/health', (_req,res) => res.json({ ok: true, service: 'DocMax API', mode:demoMode?'local-demo':'sqlserver' }))
+if(demoMode)app.use('/api',createDemoRouter(upload))
 app.post('/api/auth/register', wrap(async (req,res) => {
   const s = z.object({ fullName:z.string().trim().min(2).max(160), email:z.string().email().max(254), password:z.string().min(10).max(128), organizationName:z.string().trim().min(2).max(160) }).safeParse(req.body)
   if (!s.success) return res.status(400).json({ error: 'Enter a name, a valid email, a 10-character password, and an organization name.' })
