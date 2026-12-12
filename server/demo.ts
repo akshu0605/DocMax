@@ -47,8 +47,11 @@ export function createDemoRouter(upload:multer.Multer){
     if(!parsed.success)return res.status(400).json({error:'Enter your email and password.'})
     const email=parsed.data.email.toLowerCase(),isManager=parsed.data.portal==='manager'
     if(email==='manager@vit.ac')return res.status(400).json({error:'Check the address: the manager demo email ends in vit.in.'})
-    const account=isManager?managerUser:clientUser,expectedPassword=isManager?'manager':'DocMax2026!'
-    if(email!==account.email||parsed.data.password!==expectedPassword)return res.status(401).json({error:'Email or password is incorrect.'})
+    const account=demoUsers.find(user=>user.email===email)
+    if(!account)return res.status(401).json({error:'Email or password is incorrect.'})
+    if(account.role!==(isManager?'MANAGER':'CLIENT'))return res.status(403).json({error:`This is a ${account.role==='MANAGER'?'Manager':'Client'} account. Open /login/${account.role==='MANAGER'?'manager':'client'} to sign in.`})
+    const expectedPassword=account.role==='MANAGER'?'manager':'DocMax2026!'
+    if(parsed.data.password!==expectedPassword)return res.status(401).json({error:'Email or password is incorrect.'})
     const session:Session={sub:account.id,organizationId:account.organizationId,fullName:account.fullName,email:account.email,role:account.role}
     res.json({token:makeToken(session),user:{...session,id:account.id}})
   })
