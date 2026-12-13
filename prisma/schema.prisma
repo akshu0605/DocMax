@@ -4,12 +4,12 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlserver"
+  provider = "postgresql"
 }
 
 model Organization {
-  id        String   @id @default(uuid()) @db.UniqueIdentifier
-  name      String   @db.NVarChar(160)
+  id        String   @id @default(uuid())
+  name      String
   createdAt DateTime @default(now())
   users     User[]
   documents Document[]
@@ -19,12 +19,12 @@ model Organization {
 }
 
 model User {
-  id                 String            @id @default(uuid()) @db.UniqueIdentifier
-  organizationId     String            @db.UniqueIdentifier
-  fullName           String            @db.NVarChar(160)
-  email              String            @unique @db.NVarChar(254)
-  passwordHash       String            @db.NVarChar(255)
-  role               String            @db.NVarChar(20)
+  id                 String            @id @default(uuid())
+  organizationId     String
+  fullName           String
+  email              String            @unique
+  passwordHash       String
+  role               String
   createdAt          DateTime          @default(now())
   organization       Organization     @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   uploadedDocuments  Document[]        @relation("Uploader")
@@ -38,18 +38,18 @@ model User {
 }
 
 model Document {
-  id                   String            @id @default(uuid()) @db.UniqueIdentifier
-  organizationId       String            @db.UniqueIdentifier
-  uploadedById         String            @db.UniqueIdentifier
-  assignedManagerId    String?           @db.UniqueIdentifier
-  title                String            @db.NVarChar(240)
-  category             String            @db.NVarChar(20)
-  description          String            @default("") @db.NVarChar(2000)
-  status               String            @default("PENDING") @db.NVarChar(20)
+  id                   String            @id @default(uuid())
+  organizationId       String
+  uploadedById         String
+  assignedManagerId    String?
+  title                String
+  category             String
+  description          String            @default("")
+  status               String            @default("PENDING")
   complianceScore      Int?              @default(0)
-  aiSummary            String?            @db.NVarChar(Max)
-  documentSummary      String?            @db.NVarChar(Max)
-  managerComment       String?            @db.NVarChar(2000)
+  aiSummary            String?
+  documentSummary      String?
+  managerComment       String?
   currentVersionNumber Int               @default(1)
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
@@ -64,10 +64,10 @@ model Document {
 }
 
 model Team {
-  id             String       @id @default(uuid()) @db.UniqueIdentifier
-  organizationId String       @db.UniqueIdentifier
-  managerId      String       @unique @db.UniqueIdentifier
-  name           String       @db.NVarChar(120)
+  id             String       @id @default(uuid())
+  organizationId String
+  managerId      String       @unique
+  name           String
   createdAt      DateTime     @default(now())
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   manager        User         @relation("TeamManager", fields: [managerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -77,9 +77,9 @@ model Team {
 }
 
 model TeamMember {
-  id       String   @id @default(uuid()) @db.UniqueIdentifier
-  teamId   String   @db.UniqueIdentifier
-  userId   String   @db.UniqueIdentifier
+  id       String   @id @default(uuid())
+  teamId   String
+  userId   String
   joinedAt DateTime @default(now())
   team     Team     @relation(fields: [teamId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   user     User     @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -88,12 +88,12 @@ model TeamMember {
 }
 
 model Invitation {
-  id             String       @id @default(uuid()) @db.UniqueIdentifier
-  organizationId String       @db.UniqueIdentifier
-  teamId         String       @db.UniqueIdentifier
-  invitedById    String       @db.UniqueIdentifier
-  email          String       @db.NVarChar(254)
-  tokenHash      String       @unique @db.NVarChar(64)
+  id             String       @id @default(uuid())
+  organizationId String
+  teamId         String
+  invitedById    String
+  email          String
+  tokenHash      String       @unique
   expiresAt      DateTime
   acceptedAt     DateTime?
   createdAt      DateTime     @default(now())
@@ -106,13 +106,13 @@ model Invitation {
 }
 
 model DocumentVersion {
-  id           String   @id @default(uuid()) @db.UniqueIdentifier
-  documentId   String   @db.UniqueIdentifier
+  id           String   @id @default(uuid())
+  documentId   String
   versionNumber Int
-  fileName     String   @db.NVarChar(255)
+  fileName     String
   fileSize     BigInt
-  fileUrl      String   @db.NVarChar(1000)
-  uploadedById String   @db.UniqueIdentifier
+  fileUrl      String
+  uploadedById String
   uploadedAt   DateTime @default(now())
   document     Document @relation(fields: [documentId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   uploadedBy   User     @relation(fields: [uploadedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -121,11 +121,11 @@ model DocumentVersion {
 }
 
 model AuditLog {
-  id             String       @id @default(uuid()) @db.UniqueIdentifier
-  organizationId String       @db.UniqueIdentifier
-  userId         String       @db.UniqueIdentifier
-  documentId     String       @db.UniqueIdentifier
-  action         String       @db.NVarChar(200)
+  id             String       @id @default(uuid())
+  organizationId String
+  userId         String
+  documentId     String
+  action         String
   timestamp      DateTime     @default(now())
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   user           User         @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)

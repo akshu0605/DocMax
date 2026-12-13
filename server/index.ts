@@ -20,9 +20,10 @@ const app = express()
 app.disable('x-powered-by')
 const production=process.env.NODE_ENV==='production'
 if(production){
-  const required=['DATABASE_URL','DB_SERVER','DB_NAME','DB_USER','DB_PASSWORD','JWT_SECRET','CLIENT_ORIGIN','APP_URL','UPLOADS_DIR','SMTP_HOST','SMTP_FROM']
+  const required=['DATABASE_URL','JWT_SECRET','CLIENT_ORIGIN','APP_URL','UPLOADS_DIR','SMTP_HOST','SMTP_FROM']
   const missing=required.filter(key=>!process.env[key])
   if(missing.length)throw new Error(`Missing required production configuration: ${missing.join(', ')}`)
+  if(!process.env.DATABASE_URL!.startsWith('postgresql://')&&!process.env.DATABASE_URL!.startsWith('postgres://'))throw new Error('DATABASE_URL must be a PostgreSQL connection URI.')
   if((process.env.JWT_SECRET||'').length<32)throw new Error('JWT_SECRET must contain at least 32 characters in production.')
   if(!process.env.APP_URL!.startsWith('https://')||!process.env.CLIENT_ORIGIN!.startsWith('https://'))throw new Error('APP_URL and CLIENT_ORIGIN must use HTTPS in production.')
 }
@@ -54,7 +55,7 @@ async function analyzeLatest(documentId:string, organizationId:string, user:Expr
   if(user)await audit(user,documentId,'AI Analysis Completed')
 }
 
-app.get('/api/health', (_req,res) => res.json({ ok: true, service: 'DocMax API', mode:demoMode?'local-demo':'sqlserver',emailConfigured:Boolean(process.env.SMTP_HOST&&process.env.SMTP_FROM),driveConfigured:Boolean(process.env.VITE_GOOGLE_API_KEY&&process.env.VITE_GOOGLE_CLIENT_ID&&process.env.VITE_GOOGLE_APP_ID) }))
+app.get('/api/health', (_req,res) => res.json({ ok: true, service: 'DocMax API', mode:demoMode?'local-demo':'postgresql',emailConfigured:Boolean(process.env.SMTP_HOST&&process.env.SMTP_FROM),driveConfigured:Boolean(process.env.VITE_GOOGLE_API_KEY&&process.env.VITE_GOOGLE_CLIENT_ID&&process.env.VITE_GOOGLE_APP_ID) }))
 if(demoMode)app.use('/api',createDemoRouter(upload))
 app.post('/api/auth/register', wrap(async (req,res) => {
   const s = z.object({ fullName:z.string().trim().min(2).max(160), email:z.string().email().max(254), password:z.string().min(10).max(128), organizationName:z.string().trim().min(2).max(160) }).safeParse(req.body)
