@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { db } from './db.js'
 import { allow, makeToken, requireAuth } from './auth.js'
 import { audit } from './audit.js'
-import { analyze, extractText } from './ai.js'
+import { analyze, extractText, extractiveSummary } from './ai.js'
 import { createDemoRouter } from './demo.js'
 
 const app = express()
@@ -28,15 +28,17 @@ const storage = multer.diskStorage({ destination: uploads, filename: (_req, file
 const upload = multer({ storage, limits: { fileSize: 20 * 1024 * 1024, files: 1 }, fileFilter: (_req, file, cb) => /\.(pdf|docx|txt)$/i.test(file.originalname) ? cb(null, true) : cb(new Error('Upload a PDF, DOCX, or TXT file.')) })
 const wrap = (fn: (req: express.Request, res: express.Response) => Promise<unknown>) => (req: express.Request, res: express.Response, next: express.NextFunction) => { fn(req,res).catch(next) }
 const userSafe = { id: true, fullName: true, email: true, role: true, organizationId: true }
-const docInclude = { uploadedBy: { select: { fullName: true } }, versions: { orderBy: { versionNumber: 'desc' as const }, include: { uploadedBy: { select: { fullName: true } } } }, auditLogs: { orderBy: { timestamp: 'desc' as const }, include: { user: { select: { fullName: true, role: true } } } } }
+const docInclude = { uploadedBy: { select: { fullName: true } }, assignedManager:{select:{id:true,fullName:true,email:true}}, versions: { orderBy: { versionNumber: 'desc' as const }, include: { uploadedBy: { select: { fullName: true } } } }, auditLogs: { orderBy: { timestamp: 'desc' as const }, include: { user: { select: { fullName: true, role: true } } } } }
 const demoMode=process.env.NODE_ENV!=='production'&&!process.env.DATABASE_URL
 async function analyzeLatest(documentId:string, organizationId:string, user:Express.Request['user']) {
-  if(!process.env.GEMINI_API_KEY)return
   const latest=await db.document.findFirst({where:{id:documentId,organizationId},include:{versions:{orderBy:{versionNumber:'desc'},take:1}}})
   const version=latest?.versions[0]
   if(!latest||!version)return
-  const result=await analyze(await extractText(path.join(uploads,path.basename(version.fileUrl)),version.fileName))
-  await db.document.update({where:{id:documentId},data:{complianceScore:result.score,aiSummary:JSON.stringify(result.insights)}})
+  const text=await extractText(path.join(uploads,path.basename(version.fileUrl)),version.fileName)
+  if(!process.env.GEMINI_API_KEY){await db.document.update({where:{id:documentId},data:{documentSummary:extractiveSummary(text)}});return}
+  let result:Awaited<ReturnType<typeof analyze>>
+  try{result=await analyze(text)}catch(error){await db.document.update({where:{id:documentId},data:{documentSummary:extractiveSummary(text)}});throw error}
+  await db.document.update({where:{id:documentId},data:{documentSummary:result.summary,complianceScore:result.score,aiSummary:JSON.stringify(result.insights)}})
   if(user)await audit(user,documentId,'AI Analysis Completed')
 }
 
@@ -50,9 +52,9 @@ app.post('/api/auth/register', wrap(async (req,res) => {
   const hash = await bcrypt.hash(s.data.password, 12)
   const created = await db.$transaction(async tx => {
     const organization = await tx.organization.create({ data:{name:s.data.organizationName} })
-    return tx.user.create({ data:{organizationId:organization.id, fullName:s.data.fullName, email, passwordHash:hash, role:'CLIENT'} })
+    return tx.user.create({ data:{organizationId:organization.id, fullName:s.data.fullName, email, passwordHash:hash, role:'MANAGER'} })
   })
-  const session = { sub:created.id, organizationId:created.organizationId, role:'CLIENT' as const, fullName:created.fullName, email:created.email }
+  const session = { sub:created.id, organizationId:created.organizationId, role:'MANAGER' as const, fullName:created.fullName, email:created.email }
   res.status(201).json({ token:makeToken(session), user:{...session, id:created.id} })
 }))
 app.post('/api/auth/login', wrap(async (req,res) => {
@@ -76,46 +78,76 @@ app.post('/api/auth/password',requireAuth,wrap(async(req,res)=>{
   res.json({message:'Password updated.'})
 }))
 app.get('/api/auth/me',requireAuth,(req,res)=>res.json({user:req.user}))
+app.get('/api/teams',requireAuth,wrap(async(req,res)=>{
+  const teams=await db.team.findMany({where:{organizationId:req.user!.organizationId},include:{manager:{select:{id:true,fullName:true,email:true}},members:{include:{user:{select:{id:true,fullName:true,email:true,role:true}}}}},orderBy:{name:'asc'}})
+  res.json(teams.map(team=>req.user!.role==='MANAGER'?team:{...team,members:[]}))
+}))
+app.post('/api/teams',requireAuth,allow('MANAGER'),wrap(async(req,res)=>{
+  const s=z.object({name:z.string().trim().min(2).max(120)}).safeParse(req.body)
+  if(!s.success)return res.status(400).json({error:'Enter a team name between 2 and 120 characters.'})
+  if(await db.team.findUnique({where:{managerId:req.user!.sub}}) || await db.team.findFirst({where:{organizationId:req.user!.organizationId,name:{equals:s.data.name}}}))return res.status(409).json({error:'This manager already has a team or that team name is taken.'})
+  const team=await db.team.create({data:{organizationId:req.user!.organizationId,managerId:req.user!.sub,name:s.data.name},include:{manager:{select:{id:true,fullName:true,email:true}},members:true}})
+  res.status(201).json(team)
+}))
 app.get('/api/documents',requireAuth,wrap(async(req,res)=>{
   const status = typeof req.query.status==='string' ? req.query.status.toUpperCase() : undefined
   const category = typeof req.query.category==='string' ? req.query.category.toUpperCase() : undefined
-  const where: Record<string,unknown> = {organizationId:req.user!.organizationId}
+  const where: Record<string,unknown> = {organizationId:req.user!.organizationId,...(req.user!.role==='CLIENT'?{uploadedById:req.user!.sub}:{assignedManagerId:req.user!.sub})}
   if (status && ['PENDING','APPROVED','REJECTED'].includes(status)) where.status=status
   if (category && ['CONTRACTS','POLICIES','INVOICES','NDAS','PROPOSALS'].includes(category)) where.category=category
   res.json(await db.document.findMany({where,include:docInclude,orderBy:{updatedAt:'desc'}}))
 }))
 app.get('/api/documents/:id',requireAuth,wrap(async(req,res)=>{
-  const doc=await db.document.findFirst({where:{id:req.params.id,organizationId:req.user!.organizationId},include:docInclude})
+  const doc=await db.document.findFirst({where:{id:req.params.id,organizationId:req.user!.organizationId,...(req.user!.role==='CLIENT'?{uploadedById:req.user!.sub}:{assignedManagerId:req.user!.sub})},include:{...docInclude,versions:{orderBy:{versionNumber:'desc'},include:{uploadedBy:{select:{fullName:true}}}}}})
   if(!doc)return res.status(404).json({error:'Document not found.'})
+  if(!doc.documentSummary&&doc.versions[0]){
+    try{const summary=extractiveSummary(await extractText(path.join(uploads,path.basename(doc.versions[0].fileUrl)),doc.versions[0].fileName));await db.document.update({where:{id:doc.id},data:{documentSummary:summary}});doc.documentSummary=summary}catch(error){console.error('Document summary extraction failed:',error)}
+  }
   res.json(doc)
+}))
+app.post('/api/documents/:id/assign',requireAuth,allow('CLIENT'),wrap(async(req,res)=>{
+  const s=z.object({teamId:z.string().uuid()}).safeParse(req.body)
+  if(!s.success)return res.status(400).json({error:'Choose a manager team.'})
+  const u=req.user!,doc=await db.document.findFirst({where:{id:req.params.id,organizationId:u.organizationId,uploadedById:u.sub}})
+  if(!doc)return res.status(404).json({error:'Document not found.'})
+  const team=await db.team.findFirst({where:{id:s.data.teamId,organizationId:u.organizationId},select:{id:true,managerId:true}})
+  if(!team)return res.status(400).json({error:'Choose an active manager team for this approval request.'})
+  await db.$transaction([db.document.update({where:{id:doc.id},data:{assignedManagerId:team.managerId,status:'PENDING',managerComment:null}}),db.teamMember.upsert({where:{teamId_userId:{teamId:team.id,userId:u.sub}},create:{teamId:team.id,userId:u.sub},update:{}})])
+  await audit(u,doc.id,'Approval requested')
+  res.json(await db.document.findUnique({where:{id:doc.id},include:docInclude}))
 }))
 app.post('/api/documents',requireAuth,allow('CLIENT'),upload.single('file'),wrap(async(req,res)=>{
   if(!req.file)return res.status(400).json({error:'Choose a file to upload.'})
-  const s=z.object({title:z.string().trim().min(2).max(240),category:z.enum(['CONTRACTS','POLICIES','INVOICES','NDAS','PROPOSALS']),description:z.string().max(2000).optional()}).safeParse(req.body)
+  const s=z.object({title:z.string().trim().min(2).max(240),category:z.enum(['CONTRACTS','POLICIES','INVOICES','NDAS','PROPOSALS']),teamId:z.string().uuid(),description:z.string().max(2000).optional()}).safeParse(req.body)
   if(!s.success){fs.unlinkSync(req.file.path);return res.status(400).json({error:'Add a title and choose a document category.'})}
-  const u=req.user!, fileUrl=`/uploads/${path.basename(req.file.path)}`
-  const doc=await db.document.create({data:{organizationId:u.organizationId,uploadedById:u.sub,title:s.data.title,category:s.data.category,description:s.data.description||'',versions:{create:{versionNumber:1,fileName:req.file.originalname,fileSize:BigInt(req.file.size),fileUrl,uploadedById:u.sub}}}})
+  const u=req.user!, fileUrl=`/uploads/${path.basename(req.file.path)}`,team=await db.team.findFirst({where:{id:s.data.teamId,organizationId:u.organizationId},select:{id:true,managerId:true}})
+  if(!team){fs.unlinkSync(req.file.path);return res.status(400).json({error:'Choose an active manager team for this approval request.'})}
+  const doc=await db.$transaction(async tx=>{
+    const created=await tx.document.create({data:{organizationId:u.organizationId,uploadedById:u.sub,assignedManagerId:team.managerId,title:s.data.title,category:s.data.category,description:s.data.description||'',versions:{create:{versionNumber:1,fileName:req.file!.originalname,fileSize:BigInt(req.file!.size),fileUrl,uploadedById:u.sub}}}})
+    await tx.teamMember.upsert({where:{teamId_userId:{teamId:team.id,userId:u.sub}},create:{teamId:team.id,userId:u.sub},update:{}})
+    return created
+  })
   await audit(u,doc.id,'Uploaded v1')
   try { await analyzeLatest(doc.id,u.organizationId,u) } catch (error) { console.error('Initial document analysis failed:',error) }
   res.status(201).json(await db.document.findUnique({where:{id:doc.id},include:docInclude}))
 }))
 app.post('/api/documents/:id/versions',requireAuth,allow('CLIENT'),upload.single('file'),wrap(async(req,res)=>{
   if(!req.file)return res.status(400).json({error:'Choose a file to upload.'})
-  const u=req.user!, doc=await db.document.findFirst({where:{id:req.params.id,organizationId:u.organizationId}})
+  const u=req.user!, doc=await db.document.findFirst({where:{id:req.params.id,organizationId:u.organizationId,uploadedById:u.sub}})
   if(!doc){fs.unlinkSync(req.file.path);return res.status(404).json({error:'Document not found.'})}
   const version=doc.currentVersionNumber+1
-  await db.$transaction([db.documentVersion.create({data:{documentId:doc.id,versionNumber:version,fileName:req.file.originalname,fileSize:BigInt(req.file.size),fileUrl:`/uploads/${path.basename(req.file.path)}`,uploadedById:u.sub}}),db.document.update({where:{id:doc.id},data:{currentVersionNumber:version,status:'PENDING',managerComment:null,complianceScore:0,aiSummary:null}})])
+  await db.$transaction([db.documentVersion.create({data:{documentId:doc.id,versionNumber:version,fileName:req.file.originalname,fileSize:BigInt(req.file.size),fileUrl:`/uploads/${path.basename(req.file.path)}`,uploadedById:u.sub}}),db.document.update({where:{id:doc.id},data:{currentVersionNumber:version,status:'PENDING',managerComment:null,complianceScore:0,aiSummary:null,documentSummary:null}})])
   await audit(u,doc.id,`Uploaded v${version}`)
   try { await analyzeLatest(doc.id,u.organizationId,u) } catch (error) { console.error('New version analysis failed:',error) }
   res.status(201).json(await db.document.findUnique({where:{id:doc.id},include:docInclude}))
 }))
 app.post('/api/documents/:id/analyze',requireAuth,allow('MANAGER'),wrap(async(req,res)=>{
   if(!process.env.GEMINI_API_KEY)return res.status(503).json({error:'AI analysis is not configured. Add GEMINI_API_KEY to enable it.'})
-  const u=req.user!, doc=await db.document.findFirst({where:{id:req.params.id,organizationId:u.organizationId},include:{versions:{orderBy:{versionNumber:'desc'},take:1}}})
+  const u=req.user!, doc=await db.document.findFirst({where:{id:req.params.id,organizationId:u.organizationId,assignedManagerId:u.sub},include:{versions:{orderBy:{versionNumber:'desc'},take:1}}})
   const version=doc?.versions[0]
   if(!doc||!version)return res.status(404).json({error:'Document not found.'})
   const result=await analyze(await extractText(path.join(uploads,path.basename(version.fileUrl)),version.fileName))
-  await db.document.update({where:{id:doc.id},data:{complianceScore:result.score,aiSummary:JSON.stringify(result.insights)}})
+  await db.document.update({where:{id:doc.id},data:{documentSummary:result.summary,complianceScore:result.score,aiSummary:JSON.stringify(result.insights)}})
   await audit(u,doc.id,'AI Analysis Completed')
   res.json(await db.document.findUnique({where:{id:doc.id},include:docInclude}))
 }))
@@ -123,14 +155,14 @@ app.post('/api/documents/:id/decision',requireAuth,allow('MANAGER'),wrap(async(r
   const s=z.object({status:z.enum(['APPROVED','REJECTED']),comment:z.string().max(2000).optional()}).safeParse(req.body)
   if(!s.success)return res.status(400).json({error:'Choose approve or reject.'})
   if(s.data.status==='REJECTED'&&!s.data.comment?.trim())return res.status(400).json({error:'Add a review note before sending this document back.'})
-  const u=req.user!, doc=await db.document.findFirst({where:{id:req.params.id,organizationId:u.organizationId}})
+  const u=req.user!, doc=await db.document.findFirst({where:{id:req.params.id,organizationId:u.organizationId,assignedManagerId:u.sub}})
   if(!doc)return res.status(404).json({error:'Document not found.'})
   await db.document.update({where:{id:doc.id},data:{status:s.data.status,managerComment:s.data.comment?.trim()||null}})
   await audit(u,doc.id,s.data.status==='APPROVED'?'Approved':'Rejected')
   res.json(await db.document.findUnique({where:{id:doc.id},include:docInclude}))
 }))
 app.get('/api/versions/:id/file',requireAuth,wrap(async(req,res)=>{
-  const version=await db.documentVersion.findFirst({where:{id:req.params.id,document:{organizationId:req.user!.organizationId}}})
+  const version=await db.documentVersion.findFirst({where:{id:req.params.id,document:{organizationId:req.user!.organizationId,...(req.user!.role==='CLIENT'?{uploadedById:req.user!.sub}:{assignedManagerId:req.user!.sub})}}})
   if(!version)return res.status(404).json({error:'File not found.'})
   res.download(path.join(uploads,path.basename(version.fileUrl)),version.fileName)
 }))

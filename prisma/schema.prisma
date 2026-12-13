@@ -13,6 +13,7 @@ model Organization {
   createdAt DateTime @default(now())
   users     User[]
   documents Document[]
+  teams     Team[]
   auditLogs AuditLog[]
 }
 
@@ -26,6 +27,9 @@ model User {
   createdAt          DateTime          @default(now())
   organization       Organization     @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   uploadedDocuments  Document[]        @relation("Uploader")
+  assignedDocuments  Document[]        @relation("AssignedManager")
+  managedTeam        Team?              @relation("TeamManager")
+  teamMemberships    TeamMember[]
   versions           DocumentVersion[]
   auditLogs          AuditLog[]
   @@index([organizationId])
@@ -35,22 +39,49 @@ model Document {
   id                   String            @id @default(uuid()) @db.UniqueIdentifier
   organizationId       String            @db.UniqueIdentifier
   uploadedById         String            @db.UniqueIdentifier
+  assignedManagerId    String?           @db.UniqueIdentifier
   title                String            @db.NVarChar(240)
   category             String            @db.NVarChar(20)
   description          String            @default("") @db.NVarChar(2000)
   status               String            @default("PENDING") @db.NVarChar(20)
   complianceScore      Int?              @default(0)
   aiSummary            String?            @db.NVarChar(Max)
+  documentSummary      String?            @db.NVarChar(Max)
   managerComment       String?            @db.NVarChar(2000)
   currentVersionNumber Int               @default(1)
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
   organization         Organization      @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   uploadedBy           User              @relation("Uploader", fields: [uploadedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  assignedManager      User?             @relation("AssignedManager", fields: [assignedManagerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   versions             DocumentVersion[]
   auditLogs            AuditLog[]
   @@index([organizationId, status])
   @@index([organizationId, category])
+  @@index([organizationId, assignedManagerId, status])
+}
+
+model Team {
+  id             String       @id @default(uuid()) @db.UniqueIdentifier
+  organizationId String       @db.UniqueIdentifier
+  managerId      String       @unique @db.UniqueIdentifier
+  name           String       @db.NVarChar(120)
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  manager        User         @relation("TeamManager", fields: [managerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  members        TeamMember[]
+  @@index([organizationId])
+}
+
+model TeamMember {
+  id       String   @id @default(uuid()) @db.UniqueIdentifier
+  teamId   String   @db.UniqueIdentifier
+  userId   String   @db.UniqueIdentifier
+  joinedAt DateTime @default(now())
+  team     Team     @relation(fields: [teamId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user     User     @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  @@unique([teamId, userId])
+  @@index([userId])
 }
 
 model DocumentVersion {

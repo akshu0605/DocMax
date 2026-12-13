@@ -14,6 +14,8 @@ await db.document.deleteMany({where:{organizationId:org.id}})
 await db.user.deleteMany({where:{organizationId:org.id,email:{in:['maya@docmax.demo','manager@docmax.demo']}}})
 const client=await db.user.upsert({where:{email:'client@vit.in'},update:{fullName:'Maya Chen',organizationId:org.id,passwordHash:clientHash,role:'CLIENT'},create:{organizationId:org.id,fullName:'Maya Chen',email:'client@vit.in',passwordHash:clientHash,role:'CLIENT'}})
 const manager=await db.user.upsert({where:{email:'manager@vit.in'},update:{fullName:'Jordan Lee',organizationId:org.id,passwordHash:managerHash,role:'MANAGER'},create:{organizationId:org.id,fullName:'Jordan Lee',email:'manager@vit.in',passwordHash:managerHash,role:'MANAGER'}})
+const team=await db.team.upsert({where:{managerId:manager.id},update:{organizationId:org.id,name:'Operations Review'},create:{id:'d0c00000-0000-4000-8000-000000000002',organizationId:org.id,managerId:manager.id,name:'Operations Review'}})
+await db.teamMember.upsert({where:{teamId_userId:{teamId:team.id,userId:client.id}},update:{},create:{teamId:team.id,userId:client.id}})
 const sample=[
  {title:'Vendor Agreement',category:'CONTRACTS' as const,status:'APPROVED' as const,score:0,description:'A refreshed agreement for our studio’s new production partner.',insights:[],versions:2},
  {title:'Data Handling Policy',category:'POLICIES' as const,status:'PENDING' as const,score:0,description:'Updated guidelines for handling and sharing customer data.',insights:[],versions:1},
@@ -31,7 +33,7 @@ for(let i=0;i<sample.length;i++){
   await fs.writeFile(path.join(uploads,`${id}-v${v}.txt`),body,'utf8')
   versions.push({versionNumber:v,fileName,fileSize:BigInt(Buffer.byteLength(body)),fileUrl,uploadedById:client.id,uploadedAt:new Date(Date.now()-(s.versions-v)*86400000)})
  }
- const created=await db.document.create({data:{id,organizationId:org.id,uploadedById:client.id,title:s.title,category:s.category,status:s.status,description:s.description,complianceScore:s.score,aiSummary:JSON.stringify(s.insights),currentVersionNumber:s.versions,createdAt:new Date(Date.now()-(i+1)*3600000),versions:{create:versions}}})
+ const created=await db.document.create({data:{id,organizationId:org.id,uploadedById:client.id,assignedManagerId:manager.id,title:s.title,category:s.category,status:s.status,description:s.description,documentSummary:null,complianceScore:s.score,aiSummary:JSON.stringify(s.insights),currentVersionNumber:s.versions,createdAt:new Date(Date.now()-(i+1)*3600000),versions:{create:versions}}})
  await db.auditLog.create({data:{organizationId:org.id,userId:client.id,documentId:created.id,action:`Uploaded v1`,timestamp:new Date(Date.now()-(i+1)*7200000)}})
  if(s.versions>1)await db.auditLog.create({data:{organizationId:org.id,userId:client.id,documentId:created.id,action:`Uploaded v${s.versions}`,timestamp:new Date(Date.now()-3600000)}})
  if(s.status!=='PENDING')await db.auditLog.create({data:{organizationId:org.id,userId:manager.id,documentId:created.id,action:s.status==='APPROVED'?'Approved':'Rejected',timestamp:new Date(Date.now()-1800000)}})

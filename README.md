@@ -1,6 +1,6 @@
 # DocMax
 
-DocMax is a responsive, multi-tenant document review workspace with separate client and manager portals, versioned uploads, AI compliance insights, and an organization-scoped activity trail. The UI follows the attached cool-slate, white-card and soft-accent reference.
+DocMax is a responsive, multi-tenant document review workspace with separate Client and Manager portals, manager-owned teams, routed approval requests, versioned uploads, automatically generated document summaries, optional AI compliance insights, and an organization-scoped activity trail.
 
 ## Stack
 
@@ -42,7 +42,7 @@ Use the portal-specific one-click demo button, or sign in directly:
 | Client | `client@vit.in` | `DocMax2026!` |
 | Manager | `manager@vit.in` | `manager` |
 
-Seeded data covers all five categories, all three review states, a two-version agreement, and audit history. The seeded `.txt` documents are examples for the local workspace. Compliance scores and insights remain empty until an actual AI analysis succeeds.
+Seeded data covers all five categories, all three review states, a two-version agreement, one Manager team, and audit history. The seeded `.txt` documents are examples for the local workspace. Compliance scores and insights remain empty until an actual AI analysis succeeds.
 
 For a quick local preview without SQL Server, leave `DATABASE_URL` unset and run `npm run dev`. In non-production mode the API uses a small in-memory demo workspace with the same two demo logins and sample documents. Changes in this mode reset when the API restarts. To use persistent accounts and data, configure SQL Server and follow the database setup above. Never deploy without a database URL and a private `JWT_SECRET`.
 
@@ -52,16 +52,17 @@ For a quick local preview without SQL Server, leave `DATABASE_URL` unset and run
 
 - `DATABASE_URL`: Prisma SQL Server connection string.
 - `JWT_SECRET`: at least 32 random characters; replace the development value.
-- `GEMINI_API_KEY`: optional key for Gemini analysis. Without one, AI analysis returns a clear configuration error and no sample score or invented insights are shown. A configured key uses extracted document text.
+- `GEMINI_API_KEY`: optional key for Gemini summaries and compliance insights. Without one, uploads still get a short extractive summary based on the document text, while scores and AI insights remain empty. A configured key enables generated summaries and compliance insights.
 - `PORT`: API port, defaults to `4000`.
 - `CLIENT_ORIGIN`: Vite origin allowed by CORS, defaults to `http://localhost:5173`.
 
-New registrations create an organization and a client account. A manager can add client or manager accounts under Team & access. All users can update their password from Profile & security; new account passwords must be at least 10 characters.
+New registrations create an organization and its first Manager account. Each Manager can create one team with multiple Clients; each team has exactly one Manager. Managers invite Client accounts from Team & access. When uploading a document, a Client chooses a Manager team; that team’s Manager gets the approval request in their own queue. Client accounts see their own uploads, and Managers see only requests assigned to them. All users can update their password from Profile & security; new account passwords must be at least 10 characters.
 
 ## API overview
 
 - `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`
-- `GET /api/documents`, `GET /api/documents/:id`, `POST /api/documents`
+- `GET /api/teams`, `POST /api/teams` (one team per manager)
+- `GET /api/documents`, `GET /api/documents/:id`, `POST /api/documents`, `POST /api/documents/:id/assign`
 - `POST /api/documents/:id/versions`, `POST /api/documents/:id/analyze`, `POST /api/documents/:id/decision`
 - `GET /api/versions/:id/file`
 - `GET /api/settings/users`, `POST /api/settings/users` (manager only)
