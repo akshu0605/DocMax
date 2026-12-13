@@ -17,16 +17,17 @@ const orgId='docmax-local-demo'
 const clientUser={id:'demo-client',organizationId:orgId,fullName:'Maya Chen',email:'client@vit.in',role:'CLIENT' as const}
 const managerUser={id:'demo-manager',organizationId:orgId,fullName:'Jordan Lee',email:'manager@vit.in',role:'MANAGER' as const}
 const demoUsers=[clientUser,managerUser]
+const demoPasswords=new Map<string,{password?:string;hash?:string}>([[clientUser.id,{password:'DocMax2026!'}],[managerUser.id,{password:'manager'}]])
 const now=Date.now()
 const iso=(hours:number)=>new Date(now-hours*3600000).toISOString()
 const sampleText=(title:string)=>`${title}\n\nSample document text for the DocMax local demo.\n\nTerm: This agreement remains active for 12 months and may renew annually.\nTermination: Either party may terminate with 30 days' written notice.\nObligations: Both parties will protect confidential information.\nLiability: Aggregate liability is capped at fees paid in the prior 12 months.`
 const demoDocuments:DemoDoc[]=[
-  {id:'demo-vendor-agreement',organizationId:orgId,title:'Vendor Agreement',category:'CONTRACTS',description:'A refreshed agreement for our production partner.',status:'APPROVED',complianceScore:92,aiSummary:JSON.stringify(['Initial term is 12 months, with an annual renewal option.','Either party may terminate with 30 days’ written notice.','Confidentiality obligations continue after termination.','Review the liability cap and confirm applicable carve-outs.']),managerComment:'Looks good. Please confirm the renewal date.',currentVersionNumber:2,createdAt:iso(38),updatedAt:iso(1),uploadedBy:{fullName:clientUser.fullName},versions:[],auditLogs:[]},
-  {id:'demo-data-policy',organizationId:orgId,title:'Data Handling Policy',category:'POLICIES',description:'Updated guidelines for customer data.',status:'PENDING',complianceScore:86,aiSummary:JSON.stringify(['Access is limited to authorized team members.','The incident notification window is 72 hours.','Confirm the retention schedule covers archived backups.']),managerComment:null,currentVersionNumber:1,createdAt:iso(20),updatedAt:iso(3),uploadedBy:{fullName:clientUser.fullName},versions:[],auditLogs:[]},
-  {id:'demo-q4-invoice',organizationId:orgId,title:'Q4 Services Invoice',category:'INVOICES',description:'Quarterly services invoice submitted for review.',status:'PENDING',complianceScore:78,aiSummary:JSON.stringify(['Payment is due within 30 days of receipt.','Verify the purchase order reference before payment.','The listed total matches the line items.']),managerComment:null,currentVersionNumber:1,createdAt:iso(16),updatedAt:iso(5),uploadedBy:{fullName:clientUser.fullName},versions:[],auditLogs:[]},
-  {id:'demo-northstar-nda',organizationId:orgId,title:'Mutual NDA · Northstar',category:'NDAS',description:'Mutual confidentiality terms for a new partnership.',status:'REJECTED',complianceScore:64,aiSummary:JSON.stringify(['Confidentiality term is 2 years from disclosure.','The permitted-use clause could be more specific.','No return or destruction timeline is specified.']),managerComment:'Please add a clear document destruction timeline.',currentVersionNumber:1,createdAt:iso(32),updatedAt:iso(9),uploadedBy:{fullName:clientUser.fullName},versions:[],auditLogs:[]},
-  {id:'demo-launch-proposal',organizationId:orgId,title:'Product Launch Proposal',category:'PROPOSALS',description:'Scope and schedule for the spring product launch.',status:'APPROVED',complianceScore:95,aiSummary:JSON.stringify(['Delivery schedule runs for 10 weeks.','Milestone acceptance requires written sign-off.','Out-of-scope work requires a separate change request.']),managerComment:null,currentVersionNumber:1,createdAt:iso(55),updatedAt:iso(25),uploadedBy:{fullName:clientUser.fullName},versions:[],auditLogs:[]},
-  {id:'demo-studio-maintenance',organizationId:orgId,title:'Studio Maintenance Contract',category:'CONTRACTS',description:'Annual maintenance agreement for our studio space.',status:'PENDING',complianceScore:81,aiSummary:JSON.stringify(['Agreement term is 12 months.','Cancellation requires 60 days’ notice.','After-hours response fees are listed separately.']),managerComment:null,currentVersionNumber:1,createdAt:iso(62),updatedAt:iso(34),uploadedBy:{fullName:clientUser.fullName},versions:[],auditLogs:[]},
+  {id:'demo-vendor-agreement',organizationId:orgId,title:'Vendor Agreement',category:'CONTRACTS',description:'A refreshed agreement for our production partner.',status:'APPROVED',complianceScore:0,aiSummary:'[]',managerComment:'Looks good. Please confirm the renewal date.',currentVersionNumber:2,createdAt:iso(38),updatedAt:iso(1),uploadedBy:{fullName:clientUser.fullName},versions:[],auditLogs:[]},
+  {id:'demo-data-policy',organizationId:orgId,title:'Data Handling Policy',category:'POLICIES',description:'Updated guidelines for customer data.',status:'PENDING',complianceScore:0,aiSummary:'[]',managerComment:null,currentVersionNumber:1,createdAt:iso(20),updatedAt:iso(3),uploadedBy:{fullName:clientUser.fullName},versions:[],auditLogs:[]},
+  {id:'demo-q4-invoice',organizationId:orgId,title:'Q4 Services Invoice',category:'INVOICES',description:'Quarterly services invoice submitted for review.',status:'PENDING',complianceScore:0,aiSummary:'[]',managerComment:null,currentVersionNumber:1,createdAt:iso(16),updatedAt:iso(5),uploadedBy:{fullName:clientUser.fullName},versions:[],auditLogs:[]},
+  {id:'demo-northstar-nda',organizationId:orgId,title:'Mutual NDA · Northstar',category:'NDAS',description:'Mutual confidentiality terms for a new partnership.',status:'REJECTED',complianceScore:0,aiSummary:'[]',managerComment:'Please add a clear document destruction timeline.',currentVersionNumber:1,createdAt:iso(32),updatedAt:iso(9),uploadedBy:{fullName:clientUser.fullName},versions:[],auditLogs:[]},
+  {id:'demo-launch-proposal',organizationId:orgId,title:'Product Launch Proposal',category:'PROPOSALS',description:'Scope and schedule for the spring product launch.',status:'APPROVED',complianceScore:0,aiSummary:'[]',managerComment:null,currentVersionNumber:1,createdAt:iso(55),updatedAt:iso(25),uploadedBy:{fullName:clientUser.fullName},versions:[],auditLogs:[]},
+  {id:'demo-studio-maintenance',organizationId:orgId,title:'Studio Maintenance Contract',category:'CONTRACTS',description:'Annual maintenance agreement for our studio space.',status:'PENDING',complianceScore:0,aiSummary:'[]',managerComment:null,currentVersionNumber:1,createdAt:iso(62),updatedAt:iso(34),uploadedBy:{fullName:clientUser.fullName},versions:[],auditLogs:[]},
 ]
 const uploads=path.resolve('uploads')
 fs.mkdirSync(uploads,{recursive:true})
@@ -50,12 +51,23 @@ export function createDemoRouter(upload:multer.Multer){
     const account=demoUsers.find(user=>user.email===email)
     if(!account)return res.status(401).json({error:'Email or password is incorrect.'})
     if(account.role!==(isManager?'MANAGER':'CLIENT'))return res.status(403).json({error:`This is a ${account.role==='MANAGER'?'Manager':'Client'} account. Open /login/${account.role==='MANAGER'?'manager':'client'} to sign in.`})
-    const expectedPassword=account.role==='MANAGER'?'manager':'DocMax2026!'
-    if(parsed.data.password!==expectedPassword)return res.status(401).json({error:'Email or password is incorrect.'})
+    const credential=demoPasswords.get(account.id)
+    const valid=credential?.hash?await bcrypt.compare(parsed.data.password,credential.hash):credential?.password===parsed.data.password
+    if(!valid)return res.status(401).json({error:'Email or password is incorrect.'})
     const session:Session={sub:account.id,organizationId:account.organizationId,fullName:account.fullName,email:account.email,role:account.role}
     res.json({token:makeToken(session),user:{...session,id:account.id}})
   })
   router.post('/auth/register',(_req,res)=>res.status(503).json({error:'Registration needs a configured SQL Server. Local demo accounts are ready on the sign-in page.'}))
+  router.post('/auth/password',requireAuth,async(req,res)=>{
+    const parsed=z.object({currentPassword:z.string().min(1).max(128),newPassword:z.string().min(10).max(128)}).safeParse(req.body)
+    if(!parsed.success)return res.status(400).json({error:'Enter your current password and a new password of at least 10 characters.'})
+    const account=demoUsers.find(u=>u.id===req.user!.sub&&u.organizationId===req.user!.organizationId),credential=account&&demoPasswords.get(account.id)
+    if(!account||!credential)return res.status(404).json({error:'Account not found.'})
+    const valid=credential.hash?await bcrypt.compare(parsed.data.currentPassword,credential.hash):credential.password===parsed.data.currentPassword
+    if(!valid)return res.status(401).json({error:'Current password is incorrect.'})
+    demoPasswords.set(account.id,{hash:await bcrypt.hash(parsed.data.newPassword,12)})
+    res.json({message:'Password updated.'})
+  })
   router.get('/auth/me',requireAuth,(req,res)=>res.json({user:req.user}))
   router.get('/documents',requireAuth,(req,res)=>{
     const status=typeof req.query.status==='string'?req.query.status.toUpperCase():''
@@ -86,6 +98,7 @@ export function createDemoRouter(upload:multer.Multer){
     res.status(201).json(doc)
   })
   router.post('/documents/:id/analyze',requireAuth,allow('MANAGER'),async(req,res)=>{
+    if(!process.env.GEMINI_API_KEY)return res.status(503).json({error:'AI analysis is not configured. Add GEMINI_API_KEY to enable it.'})
     const doc=demoDocuments.find(d=>d.id===req.params.id&&d.organizationId===req.user!.organizationId),version=doc?.versions[0]
     if(!doc||!version)return res.status(404).json({error:'Document not found.'})
     try{
@@ -93,11 +106,12 @@ export function createDemoRouter(upload:multer.Multer){
       doc.complianceScore=result.score;doc.aiSummary=JSON.stringify(result.insights);doc.updatedAt=new Date().toISOString()
       doc.auditLogs.unshift({id:randomUUID(),action:'AI Analysis Completed',timestamp:doc.updatedAt,user:{fullName:req.user!.fullName,role:req.user!.role}})
       res.json(doc)
-    }catch{return res.status(422).json({error:'Could not analyze this file. Check the upload and try again.'})}
+    }catch(error){return res.status(422).json({error:error instanceof Error?error.message:'Could not analyze this file. Check the upload and try again.'})}
   })
   router.post('/documents/:id/decision',requireAuth,allow('MANAGER'),(req,res)=>{
     const parsed=z.object({status:z.enum(['APPROVED','REJECTED']),comment:z.string().max(2000).optional()}).safeParse(req.body)
     if(!parsed.success)return res.status(400).json({error:'Choose approve or reject.'})
+    if(parsed.data.status==='REJECTED'&&!parsed.data.comment?.trim())return res.status(400).json({error:'Add a review note before sending this document back.'})
     const doc=demoDocuments.find(d=>d.id===req.params.id&&d.organizationId===req.user!.organizationId)
     if(!doc)return res.status(404).json({error:'Document not found.'})
     doc.status=parsed.data.status;doc.managerComment=parsed.data.comment?.trim()||null;doc.updatedAt=new Date().toISOString()
@@ -119,7 +133,8 @@ export function createDemoRouter(upload:multer.Multer){
     const email=parsed.data.email.toLowerCase()
     if(demoUsers.some(u=>u.email===email))return res.status(409).json({error:'That email is already registered.'})
     const user={id:randomUUID(),organizationId:req.user!.organizationId,fullName:parsed.data.fullName,email,role:parsed.data.role}
-    await bcrypt.hash(parsed.data.password,12)
+    const passwordHash=await bcrypt.hash(parsed.data.password,12)
+    demoPasswords.set(user.id,{hash:passwordHash})
     demoUsers.push(user)
     res.status(201).json(user)
   })

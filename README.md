@@ -42,7 +42,7 @@ Use the portal-specific one-click demo button, or sign in directly:
 | Client | `client@vit.in` | `DocMax2026!` |
 | Manager | `manager@vit.in` | `manager` |
 
-Seeded data covers all five categories, all three review states, a two-version agreement, AI insight examples, and audit history. The seeded `.txt` documents are examples for the local workspace.
+Seeded data covers all five categories, all three review states, a two-version agreement, and audit history. The seeded `.txt` documents are examples for the local workspace. Compliance scores and insights remain empty until an actual AI analysis succeeds.
 
 For a quick local preview without SQL Server, leave `DATABASE_URL` unset and run `npm run dev`. In non-production mode the API uses a small in-memory demo workspace with the same two demo logins and sample documents. Changes in this mode reset when the API restarts. To use persistent accounts and data, configure SQL Server and follow the database setup above. Never deploy without a database URL and a private `JWT_SECRET`.
 
@@ -52,11 +52,11 @@ For a quick local preview without SQL Server, leave `DATABASE_URL` unset and run
 
 - `DATABASE_URL`: Prisma SQL Server connection string.
 - `JWT_SECRET`: at least 32 random characters; replace the development value.
-- `GEMINI_API_KEY`: optional key for Gemini analysis. Without one, analysis uses the clearly documented sample fallback insights and score from `server/ai.ts` for local demos. A configured key uses extracted document text.
+- `GEMINI_API_KEY`: optional key for Gemini analysis. Without one, AI analysis returns a clear configuration error and no sample score or invented insights are shown. A configured key uses extracted document text.
 - `PORT`: API port, defaults to `4000`.
 - `CLIENT_ORIGIN`: Vite origin allowed by CORS, defaults to `http://localhost:5173`.
 
-New registrations create an organization and a client account. A manager can add team accounts under the API-backed settings endpoints. New accounts need a password of at least 10 characters.
+New registrations create an organization and a client account. A manager can add client or manager accounts under Team & access. All users can update their password from Profile & security; new account passwords must be at least 10 characters.
 
 ## API overview
 

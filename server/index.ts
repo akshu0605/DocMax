@@ -31,6 +31,7 @@ const userSafe = { id: true, fullName: true, email: true, role: true, organizati
 const docInclude = { uploadedBy: { select: { fullName: true } }, versions: { orderBy: { versionNumber: 'desc' as const }, include: { uploadedBy: { select: { fullName: true } } } }, auditLogs: { orderBy: { timestamp: 'desc' as const }, include: { user: { select: { fullName: true, role: true } } } } }
 const demoMode=process.env.NODE_ENV!=='production'&&!process.env.DATABASE_URL
 async function analyzeLatest(documentId:string, organizationId:string, user:Express.Request['user']) {
+  if(!process.env.GEMINI_API_KEY)return
   const latest=await db.document.findFirst({where:{id:documentId,organizationId},include:{versions:{orderBy:{versionNumber:'desc'},take:1}}})
   const version=latest?.versions[0]
   if(!latest||!version)return
@@ -64,6 +65,15 @@ app.post('/api/auth/login', wrap(async (req,res) => {
   if (user.role !== expected) return res.status(403).json({error:`This account belongs to the ${user.role === 'CLIENT' ? 'Client' : 'Manager'} portal. Please use that sign-in page.`})
   const session = {sub:user.id, organizationId:user.organizationId, role:expected, fullName:user.fullName, email:user.email}
   res.json({token:makeToken(session), user:{...session,id:user.id}})
+}))
+app.post('/api/auth/password',requireAuth,wrap(async(req,res)=>{
+  const s=z.object({currentPassword:z.string().min(1).max(128),newPassword:z.string().min(10).max(128)}).safeParse(req.body)
+  if(!s.success)return res.status(400).json({error:'Enter your current password and a new password of at least 10 characters.'})
+  const user=await db.user.findFirst({where:{id:req.user!.sub,organizationId:req.user!.organizationId}})
+  if(!user)return res.status(404).json({error:'Account not found.'})
+  if(!await bcrypt.compare(s.data.currentPassword,user.passwordHash))return res.status(401).json({error:'Current password is incorrect.'})
+  await db.user.update({where:{id:user.id},data:{passwordHash:await bcrypt.hash(s.data.newPassword,12)}})
+  res.json({message:'Password updated.'})
 }))
 app.get('/api/auth/me',requireAuth,(req,res)=>res.json({user:req.user}))
 app.get('/api/documents',requireAuth,wrap(async(req,res)=>{
@@ -100,6 +110,7 @@ app.post('/api/documents/:id/versions',requireAuth,allow('CLIENT'),upload.single
   res.status(201).json(await db.document.findUnique({where:{id:doc.id},include:docInclude}))
 }))
 app.post('/api/documents/:id/analyze',requireAuth,allow('MANAGER'),wrap(async(req,res)=>{
+  if(!process.env.GEMINI_API_KEY)return res.status(503).json({error:'AI analysis is not configured. Add GEMINI_API_KEY to enable it.'})
   const u=req.user!, doc=await db.document.findFirst({where:{id:req.params.id,organizationId:u.organizationId},include:{versions:{orderBy:{versionNumber:'desc'},take:1}}})
   const version=doc?.versions[0]
   if(!doc||!version)return res.status(404).json({error:'Document not found.'})
@@ -111,6 +122,7 @@ app.post('/api/documents/:id/analyze',requireAuth,allow('MANAGER'),wrap(async(re
 app.post('/api/documents/:id/decision',requireAuth,allow('MANAGER'),wrap(async(req,res)=>{
   const s=z.object({status:z.enum(['APPROVED','REJECTED']),comment:z.string().max(2000).optional()}).safeParse(req.body)
   if(!s.success)return res.status(400).json({error:'Choose approve or reject.'})
+  if(s.data.status==='REJECTED'&&!s.data.comment?.trim())return res.status(400).json({error:'Add a review note before sending this document back.'})
   const u=req.user!, doc=await db.document.findFirst({where:{id:req.params.id,organizationId:u.organizationId}})
   if(!doc)return res.status(404).json({error:'Document not found.'})
   await db.document.update({where:{id:doc.id},data:{status:s.data.status,managerComment:s.data.comment?.trim()||null}})
