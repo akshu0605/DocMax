@@ -15,6 +15,7 @@ model Organization {
   documents Document[]
   teams     Team[]
   auditLogs AuditLog[]
+  invitations Invitation[]
 }
 
 model User {
@@ -30,6 +31,7 @@ model User {
   assignedDocuments  Document[]        @relation("AssignedManager")
   managedTeam        Team?              @relation("TeamManager")
   teamMemberships    TeamMember[]
+  sentInvitations    Invitation[]    @relation("Inviter")
   versions           DocumentVersion[]
   auditLogs          AuditLog[]
   @@index([organizationId])
@@ -70,6 +72,7 @@ model Team {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   manager        User         @relation("TeamManager", fields: [managerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   members        TeamMember[]
+  invitations    Invitation[]
   @@index([organizationId])
 }
 
@@ -82,6 +85,24 @@ model TeamMember {
   user     User     @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   @@unique([teamId, userId])
   @@index([userId])
+}
+
+model Invitation {
+  id             String       @id @default(uuid()) @db.UniqueIdentifier
+  organizationId String       @db.UniqueIdentifier
+  teamId         String       @db.UniqueIdentifier
+  invitedById    String       @db.UniqueIdentifier
+  email          String       @db.NVarChar(254)
+  tokenHash      String       @unique @db.NVarChar(64)
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  team           Team         @relation(fields: [teamId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  invitedBy      User         @relation("Inviter", fields: [invitedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  @@index([organizationId, email, acceptedAt])
+  @@unique([organizationId, email, acceptedAt])
+  @@index([teamId, expiresAt])
 }
 
 model DocumentVersion {

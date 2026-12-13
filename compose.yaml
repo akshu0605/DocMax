@@ -1,0 +1,26 @@
+services:
+  docmax:
+    build:
+      context: .
+      args:
+        VITE_GOOGLE_API_KEY: ${VITE_GOOGLE_API_KEY:-}
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
+        VITE_GOOGLE_APP_ID: ${VITE_GOOGLE_APP_ID:-}
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      UPLOADS_DIR: /var/lib/docmax/uploads
+    ports:
+      - "127.0.0.1:4000:4000"
+    volumes:
+      - docmax-uploads:/var/lib/docmax/uploads
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  docmax-uploads:

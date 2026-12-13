@@ -1,0 +1,7 @@
+node_modules
+dist
+generated
+.git
+.env
+uploads
+npm-debug.log
